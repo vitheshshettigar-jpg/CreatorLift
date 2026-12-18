@@ -1,0 +1,178 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function validShortText(value, maxLen) {
+      return value is string && value.size() <= maxLen;
+    }
+
+    // 1. User accounts: strictly owner-only
+    match /users/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && validShortText(request.resource.data.displayName, 100)
+        && (!('onboardingCompleted' in request.resource.data) || request.resource.data.onboardingCompleted is bool)
+        && (!('preferredLanguage' in request.resource.data) || request.resource.data.preferredLanguage in ['en', 'hi', 'kn']);
+      allow delete: if false;
+    }
+
+    // 2. Creator onboarding profiles: strictly owner-only
+    match /creator_profiles/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && validShortText(request.resource.data.creatorName, 100)
+        && validShortText(request.resource.data.platform, 80)
+        && validShortText(request.resource.data.niche, 80)
+        && request.resource.data.preferredLanguage in ['en', 'hi', 'kn']
+        && validShortText(request.resource.data.audienceType, 80)
+        && validShortText(request.resource.data.followerRange, 80)
+        && validShortText(request.resource.data.mainGoal, 120)
+        && request.resource.data.onboardingCompleted is bool;
+      allow delete: if false;
+    }
+
+    // 3. Backend-configurable plan limits: read-only for authenticated users
+    match /subscription_plans/{planId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // 4. User subscriptions: owner-readable; MVP Demo Mode validates planId & isDemoMode == true.
+    // PRODUCTION NOTE: Before enabling real paid billing, set allow update: if false;
+    // and manage plan upgrades exclusively via Firebase Cloud Functions.
+    match /subscriptions/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.planId in ['free', 'pro', 'elite']
+        && request.resource.data.status in ['active', 'expired']
+        && request.resource.data.isDemoMode == true;
+      allow delete: if false;
+    }
+
+    // 5. Daily AI usage tracking: prevents resetting or decrementing usage on the same day
+    match /usage/{userId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.dailyIdeasUsed is int
+        && request.resource.data.dailyIdeasUsed >= 0
+        && request.resource.data.dailyCaptionsUsed is int
+        && request.resource.data.dailyCaptionsUsed >= 0;
+      allow update: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.dailyIdeasUsed is int
+        && request.resource.data.dailyCaptionsUsed is int
+        && request.resource.data.lastResetDate is string
+        && (
+          request.resource.data.lastResetDate != resource.data.get('lastResetDate', '')
+          || (
+            request.resource.data.dailyIdeasUsed >= resource.data.dailyIdeasUsed
+            && request.resource.data.dailyCaptionsUsed >= resource.data.dailyCaptionsUsed
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 6. Saved AI ideas & captions (doc ID is random UUID, ownership checked via uid field)
+    match /saved_ideas/{itemId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && validShortText(request.resource.data.title, 200)
+        && validShortText(request.resource.data.content, 5000);
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && validShortText(request.resource.data.title, 200)
+        && validShortText(request.resource.data.content, 5000);
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // 7. Content plans
+    match /content_plans/{planId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && validShortText(request.resource.data.title, 200)
+        && validShortText(request.resource.data.description, 2000)
+        && request.resource.data.status in ['PLANNED', 'IN_PROGRESS', 'COMPLETED'];
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && validShortText(request.resource.data.title, 200)
+        && validShortText(request.resource.data.description, 2000)
+        && request.resource.data.status in ['PLANNED', 'IN_PROGRESS', 'COMPLETED'];
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // 8. Trends: read-only for signed-in users
+    match /trends/{trendId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // 9. Creator analytics: owner-readable; writes managed by backend/authorized sync
+    match /analytics/{userId} {
+      allow read: if isOwner(userId);
+      allow write: if false;
+    }
+
+    // 10. Brand Media Kits (keyed by uid)
+    match /brands/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && validShortText(request.resource.data.creatorBio, 1000)
+        && validShortText(request.resource.data.contactEmail, 120);
+      allow delete: if false;
+    }
+
+    // 11. Brand collaborations tracker
+    match /collaborations/{collabId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && validShortText(request.resource.data.brandName, 120)
+        && request.resource.data.status in ['PROSPECT', 'PITCHED', 'IN_TALKS', 'CONFIRMED', 'COMPLETED'];
+      allow update: if isSignedIn()
+        && resource.data.uid == request.auth.uid
+        && request.resource.data.uid == request.auth.uid
+        && validShortText(request.resource.data.brandName, 120)
+        && request.resource.data.status in ['PROSPECT', 'PITCHED', 'IN_TALKS', 'CONFIRMED', 'COMPLETED'];
+      allow delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // 12. Optional auxiliary user collections (content_ideas, ai_history, notifications)
+    match /content_ideas/{docId} {
+      allow read, delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && (resource == null || resource.data.uid == request.auth.uid);
+    }
+
+    match /ai_history/{docId} {
+      allow read, delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && (resource == null || resource.data.uid == request.auth.uid);
+    }
+
+    match /notifications/{docId} {
+      allow read, delete: if isSignedIn() && resource.data.uid == request.auth.uid;
+      allow create, update: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && (resource == null || resource.data.uid == request.auth.uid);
+    }
+  }
+}

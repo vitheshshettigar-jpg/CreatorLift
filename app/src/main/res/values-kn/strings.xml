@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">CreatorLift</string>
+    <string name="tagline">ನಿಮ್ಮ ಪಾಕೆಟ್ ಕ್ರಿಯೇಟರ್ ಗ್ರೋತ್ ಅಸಿಸ್ಟೆಂಟ್</string>
+    <string name="nav_home">ಮುಖಪುಟ</string>
+    <string name="nav_discover">ಹುಡುಕಿ</string>
+    <string name="nav_planner">ಪ್ಲಾನರ್</string>
+    <string name="nav_ai_studio">AI ಸ್ಟುಡಿಯೋ</string>
+    <string name="nav_profile">ಪ್ರೊಫೈಲ್</string>
+</resources>

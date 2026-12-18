@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">CreatorLift</string>
+    <string name="tagline">आपका पॉकेट क्रिएटर ग्रोथ असिस्टेंट</string>
+    <string name="nav_home">होम</string>
+    <string name="nav_discover">खोजें</string>
+    <string name="nav_planner">प्लानर</string>
+    <string name="nav_ai_studio">AI स्टूडियो</string>
+    <string name="nav_profile">प्रोफ़ाइल</string>
+</resources>
